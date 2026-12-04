@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+config.json
+metadata_cache.json
+user_data.json
+*.lnk

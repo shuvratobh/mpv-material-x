@@ -1,0 +1,738 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Movie Picker — What Should I Watch?</title>
+  <style>
+    :root {
+      --bg: #0b0d12;
+      --surface: #141822;
+      --surface-2: #1c2230;
+      --border: rgba(255, 255, 255, 0.08);
+      --text: #f3f5f8;
+      --muted: #9aa4b5;
+      --accent: #e50914;
+      --accent-2: #ff6b4a;
+      --gold: #f5c518;
+      --green: #22c55e;
+      --radius: 16px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: radial-gradient(circle at 20% 0%, #1c1224 0%, var(--bg) 55%);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+
+    .container {
+      max-width: 1060px;
+      margin: 0 auto;
+      padding: 28px 20px 64px;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      margin-bottom: 28px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      display: grid;
+      place-items: center;
+      font-size: 22px;
+      box-shadow: 0 8px 24px rgba(229, 9, 20, 0.35);
+    }
+
+    .brand h1 { font-size: 1.35rem; font-weight: 700; letter-spacing: -0.02em; }
+    .brand p { font-size: 0.85rem; color: var(--muted); }
+
+    .header-actions {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .btn-ghost {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 9px 14px;
+      border-radius: 10px;
+      cursor: pointer;
+      font-size: 0.875rem;
+      font-weight: 500;
+      transition: all 0.15s ease;
+    }
+    .btn-ghost:hover { background: var(--surface-2); border-color: rgba(255,255,255,0.18); }
+
+    .panel {
+      background: rgba(20, 24, 34, 0.85);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px;
+      margin-bottom: 24px;
+    }
+
+    .filter-group { margin-bottom: 16px; }
+    .filter-group:last-child { margin-bottom: 0; }
+    .filter-label {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin-bottom: 8px;
+      font-weight: 600;
+    }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .chip {
+      background: var(--surface-2);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      padding: 7px 13px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      user-select: none;
+    }
+    .chip:hover { color: var(--text); border-color: rgba(255,255,255,0.22); }
+    .chip.active {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+      font-weight: 600;
+      box-shadow: 0 4px 14px rgba(229, 9, 20, 0.35);
+    }
+    .chip.mood.active {
+      background: linear-gradient(135deg, #7c3aed, #db2777);
+      border-color: transparent;
+      box-shadow: 0 4px 14px rgba(124, 58, 237, 0.35);
+    }
+
+    .pick-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-top: 20px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+    }
+
+    .toggle-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--muted);
+      font-size: 0.9rem;
+      cursor: pointer;
+    }
+    .toggle-wrap input { accent-color: var(--accent); width: 16px; height: 16px; cursor: pointer; }
+
+    .btn-pick {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #fff;
+      border: none;
+      padding: 14px 28px;
+      border-radius: 12px;
+      font-size: 1.05rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      box-shadow: 0 10px 28px rgba(229, 9, 20, 0.38);
+      transition: transform 0.12s ease, box-shadow 0.15s ease;
+    }
+    .btn-pick:hover { transform: translateY(-1px); box-shadow: 0 14px 32px rgba(229, 9, 20, 0.48); }
+    .btn-pick:active { transform: translateY(1px); }
+
+    /* Result Spotlight */
+    .result-card {
+      display: grid;
+      grid-template-columns: 210px 1fr;
+      gap: 26px;
+      background: linear-gradient(145deg, #171c29, #10131c);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 20px;
+      padding: 24px;
+      margin-bottom: 28px;
+      box-shadow: 0 24px 50px rgba(0, 0, 0, 0.45);
+      animation: popIn 0.25s ease;
+    }
+    @keyframes popIn {
+      from { opacity: 0; transform: translateY(8px) scale(0.99); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+
+    .poster-box {
+      width: 210px;
+      aspect-ratio: 2 / 3;
+      border-radius: 12px;
+      overflow: hidden;
+      background: linear-gradient(160deg, #242b3d, #151924);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 16px;
+      position: relative;
+    }
+    .poster-box img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .poster-fallback-title {
+      font-weight: 700;
+      font-size: 1.05rem;
+      color: var(--text);
+      margin-top: 10px;
+    }
+    .poster-fallback-year {
+      font-size: 0.85rem;
+      color: var(--gold);
+      margin-top: 4px;
+    }
+
+    .result-info { display: flex; flex-direction: column; justify-content: space-between; gap: 14px; }
+    .badges { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .badge {
+      font-size: 0.75rem;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 6px;
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .badge.collection { background: rgba(245, 197, 24, 0.14); color: var(--gold); border-color: rgba(245, 197, 24, 0.3); }
+    .badge.mood-tag { background: rgba(124, 58, 237, 0.18); color: #c4b5fd; border-color: rgba(124, 58, 237, 0.35); }
+    .badge.watched-tag { background: rgba(34, 197, 94, 0.16); color: #86efac; border-color: rgba(34, 197, 94, 0.35); }
+
+    .result-title { font-size: 1.9rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1.2; }
+    .result-meta { color: var(--muted); font-size: 0.92rem; }
+    .result-overview { color: #cfd6e3; font-size: 0.94rem; line-height: 1.6; max-height: 110px; overflow-y: auto; }
+    .result-path { font-size: 0.78rem; color: var(--muted); word-break: break-all; opacity: 0.8; }
+
+    .result-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+    .btn-play {
+      background: var(--green);
+      color: #06210f;
+      border: none;
+      padding: 11px 20px;
+      border-radius: 10px;
+      font-weight: 700;
+      font-size: 0.95rem;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .btn-play:hover { filter: brightness(1.08); }
+
+    .mood-editor {
+      margin-top: 10px;
+      padding: 12px;
+      background: rgba(0, 0, 0, 0.25);
+      border-radius: 12px;
+      border: 1px solid var(--border);
+    }
+
+    /* Library List */
+    .library-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+    .search-input {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 9px 14px;
+      border-radius: 10px;
+      font-size: 0.9rem;
+      width: 260px;
+      max-width: 100%;
+    }
+    .search-input:focus { outline: none; border-color: var(--accent); }
+
+    .library-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 12px;
+    }
+    .lib-item {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 13px 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+      transition: border-color 0.15s ease;
+    }
+    .lib-item:hover { border-color: rgba(255,255,255,0.2); }
+    .lib-item.watched { opacity: 0.6; }
+    .lib-title { font-weight: 600; font-size: 0.95rem; }
+    .lib-sub { font-size: 0.78rem; color: var(--muted); display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+    .lib-btns { display: flex; gap: 6px; }
+    .btn-xs {
+      padding: 5px 10px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 0.78rem;
+      cursor: pointer;
+    }
+    .btn-xs.play { background: rgba(34, 197, 94, 0.18); color: #86efac; border-color: rgba(34, 197, 94, 0.35); }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.7);
+      display: none; place-items: center; z-index: 50; padding: 20px;
+    }
+    .modal-backdrop.open { display: grid; }
+    .modal {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px;
+      width: 100%;
+      max-width: 520px;
+    }
+    .modal h2 { font-size: 1.15rem; margin-bottom: 14px; }
+    .folder-row {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 10px 12px; background: var(--surface-2); border-radius: 10px; margin-bottom: 8px;
+      gap: 10px; font-size: 0.85rem;
+    }
+
+    .empty-state {
+      text-align: center; padding: 36px 16px; color: var(--muted);
+    }
+
+    @media (max-width: 680px) {
+      .result-card { grid-template-columns: 1fr; }
+      .poster-box { width: 150px; margin: 0 auto; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <div class="brand-icon">🎬</div>
+        <div>
+          <h1>Movie Picker</h1>
+          <p id="statsText">Scanning your library...</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button class="btn-ghost" onclick="openFolderModal()">⚙ Folders</button>
+        <button class="btn-ghost" onclick="loadLibrary()">↻ Rescan</button>
+      </div>
+    </header>
+
+    <section class="panel">
+      <div class="filter-group">
+        <div class="filter-label">Folder / Collection</div>
+        <div class="chips" id="collectionChips"></div>
+      </div>
+
+      <div class="filter-group">
+        <div class="filter-label">Format</div>
+        <div class="chips" id="typeChips">
+          <div class="chip active" data-type="ALL" onclick="setType('ALL', this)">All</div>
+          <div class="chip" data-type="movie" onclick="setType('movie', this)">Movies</div>
+          <div class="chip" data-type="series" onclick="setType('series', this)">Series</div>
+        </div>
+      </div>
+
+      <div class="filter-group">
+        <div class="filter-label">Mood / Vibe (Optional)</div>
+        <div class="chips" id="moodChips"></div>
+      </div>
+
+      <div class="pick-bar">
+        <label class="toggle-wrap">
+          <input type="checkbox" id="hideWatched" checked />
+          Hide watched movies
+        </label>
+        <button class="btn-pick" onclick="pickRandom()">
+          <span>🎲</span>
+          <span>Pick a Random Movie</span>
+        </button>
+      </div>
+    </section>
+
+    <section id="resultArea"></section>
+
+    <section class="panel">
+      <div class="library-header">
+        <div>
+          <h2 style="font-size: 1.05rem;">Your Library <span id="libCount" style="color: var(--muted); font-weight: 400;"></span></h2>
+        </div>
+        <input class="search-input" id="searchInput" type="text" placeholder="Search title, folder, mood..." oninput="renderLibrary()" />
+      </div>
+      <div class="library-grid" id="libraryGrid"></div>
+    </section>
+  </div>
+
+  <div class="modal-backdrop" id="folderModal">
+    <div class="modal">
+      <h2>Watched Folders</h2>
+      <div id="folderList"></div>
+      <div style="display:flex; gap:8px; margin-top:14px;">
+        <input id="newFolderPath" class="search-input" style="flex:1;" placeholder="e.g. D:\Anime or X:\Series" />
+        <button class="btn-ghost" onclick="addFolder()">Add</button>
+      </div>
+      <div style="display:flex; justify-content:flex-end; margin-top:18px;">
+        <button class="btn-ghost" onclick="closeFolderModal()">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const MOODS = [
+      "ALL",
+      "Feel-Good / Warm",
+      "Emotional / Deep",
+      "Thrilling / Intense",
+      "Funny / Light",
+      "Mind-Bending / Sci-Fi",
+      "Classic (Pre-2000)",
+      "Recent (2018+)"
+    ];
+
+    let library = [];
+    let folders = [];
+    let currentCollection = "ALL";
+    let currentType = "ALL";
+    let currentMood = "ALL";
+    let currentPick = null;
+    let showMoodEditor = false;
+
+    async function api(url, method = "GET", body = null) {
+      const opts = { method, headers: { "Content-Type": "application/json" } };
+      if (body) opts.body = JSON.stringify(body);
+      const res = await fetch(url, opts);
+      return res.json();
+    }
+
+    function renderMoodChips() {
+      const el = document.getElementById("moodChips");
+      el.innerHTML = MOODS.map(m => {
+        const label = m === "ALL" ? "Any Mood (Surprise Me)" : m;
+        const active = currentMood === m ? "active" : "";
+        return `<div class="chip mood ${active}" onclick="setMood('${m}', this)">${label}</div>`;
+      }).join("");
+    }
+
+    function renderCollectionChips(collections) {
+      const el = document.getElementById("collectionChips");
+      const all = ["ALL", ...collections];
+      el.innerHTML = all.map(c => {
+        const label = c === "ALL" ? "All Folders" : c;
+        const active = currentCollection === c ? "active" : "";
+        return `<div class="chip ${active}" onclick="setCollection('${c}', this)">${label}</div>`;
+      }).join("");
+    }
+
+    function setCollection(c, el) {
+      currentCollection = c;
+      document.querySelectorAll("#collectionChips .chip").forEach(x => x.classList.remove("active"));
+      el.classList.add("active");
+      renderLibrary();
+    }
+
+    function setType(t, el) {
+      currentType = t;
+      document.querySelectorAll("#typeChips .chip").forEach(x => x.classList.remove("active"));
+      el.classList.add("active");
+      renderLibrary();
+    }
+
+    function setMood(m, el) {
+      currentMood = m;
+      document.querySelectorAll("#moodChips .chip").forEach(x => x.classList.remove("active"));
+      el.classList.add("active");
+      renderLibrary();
+    }
+
+    async function loadLibrary() {
+      const data = await api("/api/library");
+      library = data.items || [];
+      folders = data.folders || [];
+      renderCollectionChips(data.collections || []);
+      renderMoodChips();
+      const unwatched = library.filter(i => !i.watched).length;
+      document.getElementById("statsText").textContent = `${library.length} titles (${unwatched} unwatched) • Ready to play in mpv`;
+      renderLibrary();
+      renderFolderList();
+    }
+
+    async function pickRandom() {
+      showMoodEditor = false;
+      const excludeWatched = document.getElementById("hideWatched").checked;
+      const res = await api("/api/pick", "POST", {
+        collection: currentCollection,
+        type: currentType,
+        mood: currentMood,
+        exclude_watched: excludeWatched,
+        exclude_id: currentPick ? currentPick.id : null
+      });
+
+      const area = document.getElementById("resultArea");
+      if (!res.item) {
+        currentPick = null;
+        area.innerHTML = `
+          <div class="panel empty-state">
+            <div style="font-size:2rem; margin-bottom:8px;">🤷</div>
+            <div style="font-weight:600; color:var(--text);">No matching titles found</div>
+            <p style="font-size:0.9rem; margin-top:6px;">Try switching mood to <b>Any Mood</b>, unchecking <b>Hide watched</b>, or selecting <b>All Folders</b>.</p>
+          </div>`;
+        return;
+      }
+
+      currentPick = res.item;
+      // Update item in local library cache
+      const idx = library.findIndex(x => x.id === currentPick.id);
+      if (idx >= 0) library[idx] = currentPick;
+      renderResultCard(currentPick, res.total_matches);
+    }
+
+    function renderResultCard(item, totalMatches = null) {
+      const area = document.getElementById("resultArea");
+      const posterHtml = item.poster
+        ? `<img src="${item.poster}" alt="${escapeHtml(item.title)}" />`
+        : `<div style="font-size:2.4rem;">🎞️</div>
+           <div class="poster-fallback-title">${escapeHtml(item.title)}</div>
+           ${item.year ? `<div class="poster-fallback-year">${item.year}</div>` : ""}`;
+
+      const moodBadges = (item.moods || []).map(m => `<span class="badge mood-tag">${m}</span>`).join("");
+      const sizeText = item.size_mb > 1024 ? `${(item.size_mb / 1024).toFixed(1)} GB` : `${item.size_mb} MB`;
+      const epText = item.type === "series" ? ` • ${item.episode_count} episodes` : "";
+      const poolText = totalMatches ? ` • Picked from ${totalMatches} options` : "";
+
+      const moodEditorHtml = showMoodEditor ? `
+        <div class="mood-editor">
+          <div class="filter-label">Click moods to tag this title:</div>
+          <div class="chips">
+            ${MOODS.filter(m => m !== "ALL").map(m => {
+              const active = (item.moods || []).includes(m) ? "active" : "";
+              return `<div class="chip mood ${active}" onclick="toggleItemMood('${escapeAttr(item.id)}', '${m}')">${m}</div>`;
+            }).join("")}
+          </div>
+        </div>` : "";
+
+      area.innerHTML = `
+        <div class="result-card">
+          <div class="poster-box">${posterHtml}</div>
+          <div class="result-info">
+            <div>
+              <div class="badges" style="margin-bottom:10px;">
+                <span class="badge collection">${escapeHtml(item.collection)}</span>
+                <span class="badge">${item.type === "series" ? "📺 Series" : "🎬 Movie"}</span>
+                ${item.genre ? `<span class="badge">${escapeHtml(item.genre)}</span>` : ""}
+                ${item.watched ? `<span class="badge watched-tag">✓ Watched</span>` : ""}
+                ${moodBadges}
+              </div>
+              <div class="result-title">${escapeHtml(item.title)} ${item.year ? `<span style="color:var(--muted); font-weight:400;">(${item.year})</span>` : ""}</div>
+              <div class="result-meta">${sizeText}${epText}${poolText}</div>
+              ${item.overview ? `<p class="result-overview" style="margin-top:10px;">${escapeHtml(item.overview)}</p>` : ""}
+            </div>
+            <div>
+              <div class="result-path" style="margin-bottom:10px;">${escapeHtml(item.path)}</div>
+              <div class="result-actions">
+                <button class="btn-play" onclick="playItem('${escapeAttr(item.id)}')">▶ Watch in mpv</button>
+                <button class="btn-ghost" onclick="pickRandom()">🎲 Pick Another</button>
+                <button class="btn-ghost" onclick="toggleWatched('${escapeAttr(item.id)}', ${!item.watched})">${item.watched ? "↩ Unmark Watched" : "✓ Mark Watched"}</button>
+                <button class="btn-ghost" onclick="openInExplorer('${escapeAttr(item.path)}')">📁 Open Folder</button>
+                <button class="btn-ghost" onclick="toggleMoodEditor()">🏷 Edit Moods</button>
+              </div>
+              ${moodEditorHtml}
+            </div>
+          </div>
+        </div>`;
+    }
+
+    function toggleMoodEditor() {
+      showMoodEditor = !showMoodEditor;
+      if (currentPick) renderResultCard(currentPick);
+    }
+
+    async function toggleItemMood(id, mood) {
+      const item = library.find(x => x.id === id) || currentPick;
+      if (!item) return;
+      const moods = new Set(item.moods || []);
+      if (moods.has(mood)) moods.delete(mood);
+      else moods.add(mood);
+      item.moods = Array.from(moods);
+      await api("/api/mood", "POST", { id, moods: item.moods });
+      if (currentPick && currentPick.id === id) {
+        currentPick.moods = item.moods;
+        renderResultCard(currentPick);
+      }
+      renderLibrary();
+    }
+
+    async function playItem(id) {
+      const item = library.find(x => x.id === id) || currentPick;
+      if (!item) return;
+      await api("/api/play", "POST", { path: item.path, episodes: item.episodes });
+    }
+
+    async function openInExplorer(path) {
+      await api("/api/open-folder", "POST", { path });
+    }
+
+    async function toggleWatched(id, watched) {
+      await api("/api/watched", "POST", { id, watched });
+      const item = library.find(x => x.id === id);
+      if (item) item.watched = watched;
+      if (currentPick && currentPick.id === id) {
+        currentPick.watched = watched;
+        renderResultCard(currentPick);
+      }
+      const unwatched = library.filter(i => !i.watched).length;
+      document.getElementById("statsText").textContent = `${library.length} titles (${unwatched} unwatched) • Ready to play in mpv`;
+      renderLibrary();
+    }
+
+    function renderLibrary() {
+      const q = document.getElementById("searchInput").value.trim().toLowerCase();
+      const hideWatched = document.getElementById("hideWatched").checked;
+
+      let filtered = library.filter(item => {
+        if (currentCollection !== "ALL" && item.collection !== currentCollection) return false;
+        if (currentType !== "ALL" && item.type !== currentType) return false;
+        if (currentMood !== "ALL" && !(item.moods || []).includes(currentMood)) return false;
+        if (hideWatched && item.watched) return false;
+        if (q) {
+          const hay = `${item.title} ${item.year || ""} ${item.collection} ${(item.moods || []).join(" ")}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      document.getElementById("libCount").textContent = `(${filtered.length})`;
+      const grid = document.getElementById("libraryGrid");
+      if (!filtered.length) {
+        grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1;">No titles match your current filters.</div>`;
+        return;
+      }
+
+      grid.innerHTML = filtered.map(item => `
+        <div class="lib-item ${item.watched ? "watched" : ""}">
+          <div>
+            <div class="lib-title">${escapeHtml(item.title)} ${item.year ? `<span style="color:var(--muted); font-weight:400;">(${item.year})</span>` : ""}</div>
+            <div class="lib-sub">
+              <span>${escapeHtml(item.collection)}</span>
+              <span>• ${item.type === "series" ? `${item.episode_count} eps` : "Movie"}</span>
+              ${item.moods && item.moods.length ? `<span>• ${item.moods[0]}</span>` : ""}
+            </div>
+          </div>
+          <div class="lib-btns">
+            <button class="btn-xs play" onclick="playItem('${escapeAttr(item.id)}')">▶ Play</button>
+            <button class="btn-xs" onclick="selectFromLib('${escapeAttr(item.id)}')">Details</button>
+            <button class="btn-xs" onclick="toggleWatched('${escapeAttr(item.id)}', ${!item.watched})">${item.watched ? "Unwatch" : "✓ Watched"}</button>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function selectFromLib(id) {
+      const item = library.find(x => x.id === id);
+      if (!item) return;
+      currentPick = item;
+      showMoodEditor = false;
+      renderResultCard(item);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function openFolderModal() { document.getElementById("folderModal").classList.add("open"); }
+    function closeFolderModal() { document.getElementById("folderModal").classList.remove("open"); }
+
+    function renderFolderList() {
+      const el = document.getElementById("folderList");
+      el.innerHTML = folders.map(f => `
+        <div class="folder-row">
+          <div>
+            <div style="font-weight:600;">${escapeHtml(f.name)}</div>
+            <div style="color:var(--muted); font-size:0.78rem;">${escapeHtml(f.path)}</div>
+          </div>
+          <button class="btn-xs" onclick="removeFolder('${escapeAttr(f.path)}')">Remove</button>
+        </div>
+      `).join("");
+    }
+
+    async function addFolder() {
+      const input = document.getElementById("newFolderPath");
+      const path = input.value.trim();
+      if (!path) return;
+      const res = await api("/api/folders", "POST", { action: "add", path });
+      if (!res.ok) { alert(res.error || "Could not add folder"); return; }
+      input.value = "";
+      await loadLibrary();
+    }
+
+    async function removeFolder(path) {
+      await api("/api/folders", "POST", { action: "remove", path });
+      await loadLibrary();
+    }
+
+    function escapeHtml(s) {
+      return String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+    }
+    function escapeAttr(s) {
+      return String(s ?? "").replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+    }
+
+    document.getElementById("hideWatched").addEventListener("change", renderLibrary);
+    document.addEventListener("keydown", e => {
+      if (e.target.tagName === "INPUT") return;
+      if (e.key === " " || e.key.toLowerCase() === "r") {
+        e.preventDefault();
+        pickRandom();
+      }
+    });
+
+    loadLibrary();
+  </script>
+</body>
+</html>
