@@ -139,13 +139,24 @@ function this.layout(info, seconds)
 
     if info.kind == 'jellyfin_episode' or info.kind == 'local_episode' then
         local series = this.sanitise(info.series)
+        local tv_dir = this.join(root, 'TV', series)
+        if not is_dir(tv_dir) then
+            local no_year = this.sanitise(series:gsub('%s*%(%d%d%d%d%)$', ''))
+            if no_year ~= series and is_dir(this.join(root, 'TV', no_year)) then
+                series = no_year
+                tv_dir = this.join(root, 'TV', series)
+            end
+        end
         local stem = string.format('%s - %s - %s', series, meta.episode_code(info), stamp)
-        return this.join(root, 'TV', series), this.sanitise(stem)
+        return tv_dir, this.sanitise(stem)
     end
 
     if info.kind == 'jellyfin_movie' or info.kind == 'movie' then
         local movie = this.sanitise(info.movie)
         local folder = info.year and this.sanitise(string.format('%s (%s)', info.movie, info.year)) or movie
+        if info.year and not is_dir(this.join(root, 'Movies', folder)) and is_dir(this.join(root, 'Movies', movie)) then
+            folder = movie
+        end
         return this.join(root, 'Movies', folder), this.sanitise(string.format('%s - %s', movie, stamp))
     end
 
