@@ -127,6 +127,124 @@ def clean_title_and_year(raw_name: str):
     return cleaned, year
 
 
+def detect_country(file_path: Path, root_path: Path) -> str | None:
+    try:
+        rel = file_path.relative_to(root_path)
+        parts = rel.parts
+        start_idx = 1 if (parts and parts[0].upper() in {"FRESH X", "WATCH NEXT"}) else 0
+        # Expect <Country>/<MovieFolder>/<File> -> at least 3 parts from start_idx
+        if len(parts) - start_idx >= 3:
+            candidate = parts[start_idx]
+            if not YEAR_RE.search(candidate) and not SEASON_RE.search(candidate):
+                return candidate
+    except ValueError:
+        pass
+    return None
+
+
+def read_letterboxd_url(file_path: Path) -> str | None:
+    url_file = file_path.parent / "Letterboxd.url"
+    if url_file.exists():
+        try:
+            for line in url_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+                if line.strip().upper().startswith("URL="):
+                    return line.strip()[4:].strip()
+        except Exception:
+            pass
+    return None
+
+
+def _curl_get(url: str, timeout: int = 12) -> str | None:
+    try:
+        out = subprocess.check_output(
+            [
+                "curl.exe", "-s", "-L", "--max-time", str(timeout),
+                "-A", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+                url,
+            ],
+            stderr=subprocess.DEVNULL,
+        )
+        return out.decode("utf-8", errors="ignore")
+    except Exception:
+        return None
+
+
+def fetch_letterboxd_metadata(letterboxd_url: str | None, title: str, year: int | None) -> dict | None:
+    try:
+        from bs4 import BeautifulSoup
+    except ImportError:
+        return None
+
+    target_url = letterboxd_url
+    if not target_url or "/film/" not in target_url:
+        q = urllib.parse.quote_plus(f"{title} {year}" if year else title)
+        search_html = _curl_get(f"https://letterboxd.com/search/films/{q}/")
+        if search_html:
+            soup = BeautifulSoup(search_html, "html.parser")
+            link = soup.select_one("ul.results li a[href^='/film/'], .film-detail-content a[href^='/film/']")
+            if link and link.get("href"):
+                target_url = "https://letterboxd.com" + link["href"]
+
+    if not target_url or "/film/" not in target_url:
+        return None
+
+    html = _curl_get(target_url)
+    if not html:
+        return None
+
+    soup = BeautifulSoup(html, "html.parser")
+    if "404" in (soup.title.string if soup.title and soup.title.string else "") and "Letterboxd" in soup.title.string:
+        return None
+
+    rating = None
+    tw2 = soup.find("meta", attrs={"name": "twitter:data2"})
+    if tw2 and tw2.get("content"):
+        m = re.search(r"(\d+\.\d+|\d+)\s+out\s+of\s+5", tw2["content"])
+        if m:
+            rating = float(m.group(1))
+
+    desc_meta = soup.find("meta", attrs={"name": "description"})
+    overview = desc_meta.get("content").strip() if desc_meta and desc_meta.get("content") else None
+
+    poster = None
+    genre = None
+    director = None
+    ld_tag = soup.find("script", attrs={"type": "application/ld+json"})
+    if ld_tag and ld_tag.string:
+        raw_ld = re.sub(r"/\*.*?\*/", "", ld_tag.string, flags=re.S).strip()
+        try:
+            ld = json.loads(raw_ld)
+            poster = ld.get("image")
+            if isinstance(ld.get("genre"), list) and ld["genre"]:
+                genre = ", ".join(str(g) for g in ld["genre"][:3])
+            if isinstance(ld.get("director"), list) and ld["director"]:
+                director = ld["director"][0].get("name")
+            if rating is None and isinstance(ld.get("aggregateRating"), dict):
+                rv = ld["aggregateRating"].get("ratingValue")
+                if rv is not None:
+                    rating = float(rv)
+        except Exception:
+            pass
+
+    if not poster:
+        og_img = soup.find("meta", attrs={"property": "og:image"})
+        if og_img and og_img.get("content"):
+            poster = og_img["content"]
+
+    if not any([rating, overview, poster]):
+        return None
+
+    return {
+        "poster": poster,
+        "genre": genre,
+        "overview": overview,
+        "year": year,
+        "rating": rating,
+        "director": director,
+        "letterboxd_url": target_url,
+    }
+
+
 def detect_collection(file_path: Path, root_path: Path, root_name: str) -> str:
     try:
         rel = file_path.relative_to(root_path)
@@ -201,6 +319,8 @@ def scan_library(config: dict, user_data: dict, meta_cache: dict) -> list[dict]:
                     )
                     title, year = clean_title_and_year(raw_for_title)
                     collection = detect_collection(v, root, root_name)
+                    country = detect_country(v, root)
+                    lb_url = read_letterboxd_url(v)
                     size_mb = round(v.stat().st_size / (1024 * 1024))
                     meta = meta_cache.get(v_str, {})
                     moods = custom_moods.get(v_str)
@@ -212,6 +332,7 @@ def scan_library(config: dict, user_data: dict, meta_cache: dict) -> list[dict]:
                         "year": year or meta.get("year"),
                         "type": "series" if SEASON_RE.search(v.name) else "movie",
                         "collection": collection,
+                        "country": country,
                         "path": v_str,
                         "episodes": [v_str],
                         "episode_count": 1,
@@ -221,6 +342,9 @@ def scan_library(config: dict, user_data: dict, meta_cache: dict) -> list[dict]:
                         "poster": meta.get("poster"),
                         "genre": meta.get("genre"),
                         "overview": meta.get("overview"),
+                        "rating": meta.get("rating"),
+                        "director": meta.get("director"),
+                        "letterboxd_url": meta.get("letterboxd_url") or lb_url,
                     })
             else:
                 # Multiple videos in a subfolder -> treat as a Series (or multi-part)
@@ -335,9 +459,11 @@ class MoviePickerHandler(http.server.SimpleHTTPRequestHandler):
             meta_cache = load_json(META_CACHE_FILE, {})
             items = scan_library(config, user_data, meta_cache)
             collections = sorted({item["collection"] for item in items})
+            countries = sorted({item["country"] for item in items if item.get("country")})
             return self._send_json({
                 "items": items,
                 "collections": collections,
+                "countries": countries,
                 "folders": config.get("folders", []),
                 "mpv_path": config.get("mpv_path"),
             })
@@ -365,6 +491,7 @@ class MoviePickerHandler(http.server.SimpleHTTPRequestHandler):
             items = scan_library(config, user_data, meta_cache)
 
             collection = body.get("collection", "ALL")
+            country = body.get("country", "ALL")
             item_type = body.get("type", "ALL")
             mood = body.get("mood", "ALL")
             exclude_watched = body.get("exclude_watched", True)
@@ -373,6 +500,8 @@ class MoviePickerHandler(http.server.SimpleHTTPRequestHandler):
             pool = items
             if collection and collection != "ALL":
                 pool = [i for i in pool if i["collection"] == collection]
+            if country and country != "ALL":
+                pool = [i for i in pool if i.get("country") == country]
             if item_type and item_type != "ALL":
                 pool = [i for i in pool if i["type"] == item_type]
             if exclude_watched:
@@ -392,19 +521,48 @@ class MoviePickerHandler(http.server.SimpleHTTPRequestHandler):
 
             # Enrich picked item metadata once if not cached
             if picked["id"] not in meta_cache:
-                meta = fetch_itunes_metadata(picked["title"], picked["year"], picked["type"] == "series")
+                meta = None
+                if picked["type"] == "movie":
+                    meta = fetch_letterboxd_metadata(picked.get("letterboxd_url"), picked["title"], picked["year"])
+                if not meta:
+                    meta = fetch_itunes_metadata(picked["title"], picked["year"], picked["type"] == "series")
                 if meta:
                     meta_cache[picked["id"]] = meta
                     save_json(META_CACHE_FILE, meta_cache)
                     picked["poster"] = meta.get("poster")
                     picked["genre"] = meta.get("genre")
                     picked["overview"] = meta.get("overview")
+                    picked["rating"] = meta.get("rating")
+                    picked["director"] = meta.get("director")
+                    if meta.get("letterboxd_url"):
+                        picked["letterboxd_url"] = meta["letterboxd_url"]
                     if not picked["year"] and meta.get("year"):
                         picked["year"] = meta["year"]
                     if picked["id"] not in user_data.get("moods", {}):
                         picked["moods"] = infer_moods(picked["title"], picked["year"], picked["genre"])
 
             return self._send_json({"item": picked, "total_matches": len(pool)})
+
+        if parsed.path == "/api/fetch-all-metadata":
+            config = load_json(CONFIG_FILE, DEFAULT_CONFIG)
+            user_data = load_json(USER_DATA_FILE, {"watched": [], "moods": {}})
+            meta_cache = load_json(META_CACHE_FILE, {})
+            items = scan_library(config, user_data, meta_cache)
+            updated = 0
+            for item in items:
+                cached = meta_cache.get(item["id"])
+                if cached and (cached.get("rating") is not None or item["type"] == "series"):
+                    continue
+                meta = None
+                if item["type"] == "movie":
+                    meta = fetch_letterboxd_metadata(item.get("letterboxd_url"), item["title"], item["year"])
+                if not meta:
+                    meta = fetch_itunes_metadata(item["title"], item["year"], item["type"] == "series")
+                if meta:
+                    meta_cache[item["id"]] = meta
+                    updated += 1
+            save_json(META_CACHE_FILE, meta_cache)
+            return self._send_json({"ok": True, "updated": updated, "total": len(items)})
 
         if parsed.path == "/api/play":
             config = load_json(CONFIG_FILE, DEFAULT_CONFIG)
