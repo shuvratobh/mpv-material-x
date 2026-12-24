@@ -29,12 +29,17 @@ local fade_timer = nil
 local hide_timer = nil
 local clock_timer = nil
 
--- Top-right corner, just to the left of the minimize button
-local BTN_SIZE = 42
-local BTN_MARGIN_RIGHT = 152
-local BTN_Y = 12
-local BTN_RADIUS = 11
+-- Top-left corner
+local BTN_SIZE = 34
+local BTN_MARGIN_LEFT = 16
+local BTN_Y = 14
+local BTN_RADIUS = 10
 local REVEAL_PAD = 95
+
+-- Hold-to-peek remaining time overlay (keybind: t / T)
+local peek_overlay = mp.create_osd_overlay("ass-events")
+local peek_active = false
+local peek_timer = nil
 
 local BLOCKED_KEYS = {
     "MBTN_LEFT_DBL", "MBTN_RIGHT", "MBTN_MID",
@@ -54,7 +59,7 @@ end
 
 local function get_button_rect()
     local w, h = get_osd_dims()
-    local x1 = w - BTN_MARGIN_RIGHT - BTN_SIZE
+    local x1 = BTN_MARGIN_LEFT
     local y1 = BTN_Y
     local x2 = x1 + BTN_SIZE
     local y2 = y1 + BTN_SIZE
@@ -69,8 +74,8 @@ end
 
 local function is_in_reveal_zone(mx, my)
     if not mx or not my then return false end
-    local w, _, x1, y1, _, y2 = get_button_rect()
-    return mx >= (x1 - REVEAL_PAD) and mx <= w and my >= 0 and my <= (y2 + REVEAL_PAD)
+    local _, _, _, _, x2, y2 = get_button_rect()
+    return mx >= 0 and mx <= (x2 + REVEAL_PAD) and my >= 0 and my <= (y2 + REVEAL_PAD)
 end
 
 local function rounded_rect_ass(x1, y1, x2, y2, r)
@@ -95,19 +100,28 @@ local function alpha_hex(opacity, min_alpha)
     return string.format("%02X", a)
 end
 
+local function get_accent_bgr()
+    local hex = "#00F5D4" -- Change this hex to match accent_color in material-osc.conf
+    local r, g, b = hex:match("^#?(%x%x)(%x%x)(%x%x)$")
+    if r then
+        return (b .. g .. r):upper()
+    end
+    return "D4F500"
+end
+
 local function build_icon_ass(is_open_icon, opacity, is_hovered)
     if opacity <= 0.01 then return "" end
 
     local _, _, x1, y1, x2, y2 = get_button_rect()
 
-    local bg_alpha = alpha_hex(opacity, is_hovered and 35 or 95)
-    local border_alpha = alpha_hex(opacity, is_hovered and 15 or 115)
-    local icon_alpha = alpha_hex(opacity, is_hovered and 0 or 25)
-    local border_color = is_hovered and "FB8C00" or "888888" -- BGR (#008cfb accent on hover)
+    local bg_alpha = alpha_hex(opacity, is_hovered and 115 or 205)
+    local border_alpha = alpha_hex(opacity, is_hovered and 60 or 235)
+    local icon_alpha = alpha_hex(opacity, is_hovered and 20 or 130)
+    local border_color = is_hovered and get_accent_bgr() or "FFFFFF"
 
     local pill_path = rounded_rect_ass(x1, y1, x2, y2, BTN_RADIUS)
     local pill = string.format(
-        "{\\an7\\pos(0,0)\\bord1.5\\shad0\\1c&H141210&\\1a&H%s&\\3c&H%s&\\3a&H%s&\\p1}%s{\\p0}",
+        "{\\an7\\pos(0,0)\\bord1\\shad0\\1c&H101014&\\1a&H%s&\\3c&H%s&\\3a&H%s&\\p1}%s{\\p0}",
         bg_alpha, border_color, border_alpha, pill_path
     )
 
@@ -127,8 +141,8 @@ local function build_icon_ass(is_open_icon, opacity, is_hovered)
     end
 
     local icon = string.format(
-        "{\\an7\\pos(%d,%d)\\bord0\\shad0\\1c&HFFFFFF&\\1a&H%s&\\p1}%s{\\p0}",
-        ix, iy, icon_alpha, icon_path
+        "{\\an7\\pos(%d,%d)\\fscx82\\fscy82\\bord0\\shad0\\1c&HFFFFFF&\\1a&H%s&\\p1}%s{\\p0}",
+        ix + 2, iy + 2, icon_alpha, icon_path
     )
 
     return pill .. "\n" .. icon
@@ -148,8 +162,8 @@ local function build_clock_ass(opacity)
         text = now_s .. "  •  Ends " .. end_s
     end
 
-    local _, _, x1, y1, _, y2 = get_button_rect()
-    local tx = x1 - 14
+    local _, _, _, y1, x2, y2 = get_button_rect()
+    local tx = x2 + 14
     local ty = math.floor((y1 + y2) / 2)
 
     local text_alpha = alpha_hex(opacity, 15)
@@ -157,7 +171,7 @@ local function build_clock_ass(opacity)
     local shad_alpha = alpha_hex(opacity, 120)
 
     return string.format(
-        "{\\an6\\pos(%d,%d)\\fnSegoe UI\\fs15\\b1\\bord1.2\\shad1\\1c&HFFFFFF&\\1a&H%s&\\3c&H000000&\\3a&H%s&\\4c&H000000&\\4a&H%s&}%s",
+        "{\\an4\\pos(%d,%d)\\fnSegoe UI\\fs15\\b1\\bord1.2\\shad1\\1c&HFFFFFF&\\1a&H%s&\\3c&H000000&\\3a&H%s&\\4c&H000000&\\4a&H%s&}%s",
         tx, ty, text_alpha, bord_alpha, shad_alpha, text
     )
 end
@@ -233,12 +247,19 @@ local function set_unlocked_click_binding(enable)
     end
 end
 
+local last_rearm_at = 0
 local function arm_unlocked_hide_timer()
+    local now = mp.get_time()
+    if hide_timer and (now - last_rearm_at) < 0.30 then
+        return
+    end
+    last_rearm_at = now
     if hide_timer then
         hide_timer:kill()
         hide_timer = nil
     end
     hide_timer = mp.add_timeout(2.2, function()
+        hide_timer = nil
         if not locked and not unlocked_hovered then
             unlocked_visible = false
             set_target_opacity(0.0)
@@ -429,3 +450,81 @@ mp.observe_property("mouse-pos", "native", on_unlocked_mouse_move)
 
 mp.add_key_binding("Ctrl+l", "toggle", toggle_ui_lock)
 mp.add_key_binding("Ctrl+L", "toggle-upper", toggle_ui_lock)
+
+-- Hold 't' to dynamically peek remaining minutes + end time (top-center pill)
+local function render_peek_remaining()
+    if not peek_active then
+        peek_overlay:remove()
+        return
+    end
+
+    local rem = mp.get_property_number("time-remaining", nil)
+    if not rem then
+        peek_overlay:remove()
+        return
+    end
+
+    local spd = mp.get_property_number("speed", 1) or 1
+    if spd <= 0 then spd = 1 end
+    local real_rem = math.max(0, math.floor((rem / spd) + 0.5))
+    local hrs = math.floor(real_rem / 3600)
+    local mins = math.floor((real_rem % 3600) / 60)
+    local secs = real_rem % 60
+
+    local rem_str
+    if hrs > 0 then
+        rem_str = string.format("%dh %dm left", hrs, mins)
+    elseif mins > 0 then
+        rem_str = string.format("%dm %02ds left", mins, secs)
+    else
+        rem_str = string.format("%ds left", secs)
+    end
+
+    local end_s = (os.date("%I:%M %p", os.time() + real_rem):gsub("^0", ""))
+    local spd_str = (math.abs(spd - 1.0) > 0.01) and string.format("  •  %.2gx", spd) or ""
+    local text = rem_str .. "  •  Ends " .. end_s .. spd_str
+
+    local w, h = get_osd_dims()
+    peek_overlay.res_x = w
+    peek_overlay.res_y = h
+
+    local pw = math.max(220, #text * 9 + 34)
+    local ph = 38
+    local px1 = math.floor((w - pw) / 2)
+    local py1 = 16
+    local px2 = px1 + pw
+    local py2 = py1 + ph
+    local bgr = get_accent_bgr()
+    local pill = string.format(
+        "{\\an7\\pos(0,0)\\bord1.2\\shad0\\1c&H101414&\\1a&H%s&\\3c&H%s&\\3a&H65&\\p1}%s{\\p0}",
+        "38", bgr, rounded_rect_ass(px1, py1, px2, py2, 19)
+    )
+    local label = string.format(
+        "{\\an5\\pos(%d,%d)\\fnSegoe UI\\fs16\\b1\\bord0\\shad0\\1c&H%s&\\1a&H00&}%s",
+        math.floor(w / 2), math.floor((py1 + py2) / 2), bgr, text
+    )
+    peek_overlay.data = pill .. "\n" .. label
+    peek_overlay:update()
+end
+
+local function on_peek_remaining_key(event)
+    local kind = event and event.event
+    if kind == "down" or kind == "press" then
+        if not peek_active then
+            peek_active = true
+            render_peek_remaining()
+            if peek_timer then peek_timer:kill() end
+            peek_timer = mp.add_periodic_timer(0.5, render_peek_remaining)
+        end
+    elseif kind == "up" or kind == "canceled" then
+        peek_active = false
+        if peek_timer then
+            peek_timer:kill()
+            peek_timer = nil
+        end
+        peek_overlay:remove()
+    end
+end
+
+mp.add_forced_key_binding("t", "peek-remaining", on_peek_remaining_key, {complex = true, repeatable = false})
+mp.add_forced_key_binding("T", "peek-remaining-upper", on_peek_remaining_key, {complex = true, repeatable = false})
