@@ -126,6 +126,7 @@ Inside **Gear (`Settings`) → Subtitles → Subtitle Settings**:
 | **`kp1` / `kp2` / `kp3`** | HDR reset (`spline`, peak `180`) / Cycle `target-peak` (`130–203`) / Cycle `tone-mapping` |
 | **`kp4` / `kp5` / `kp6`** | Toggle speed **`1.5x`** / **`1.25x`** / **`1.75x`** (press again for **`1x`**) |
 | **`Ctrl + p`** | Toggle pinned **Picture-in-Picture (PiP)** mode (also enabled as OSC button) |
+| **`a` / `A`** | Cycle audio output device / Open interactive audio device picker |
 
 ### GLSL Shaders (`Numpad` & `Ctrl`)
 | Key | Shader Preset |
