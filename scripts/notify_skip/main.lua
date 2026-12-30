@@ -58,6 +58,7 @@ local options = require 'mp.options'
 
 local opts = {
     auto_skip = false,
+    enable_heuristic_notify = false,
     skip_categories = "opening;ending;preview;recap",
     blackdetect_notify_args = "d=0.25:pic_th=0.98",
     blackdetect_skip_args = "d=0.35:pic_th=0.92:pix_th=0.10",
@@ -67,8 +68,8 @@ local opts = {
     notification_duration = 30,
     filters_notification_duration = 12,
     min_skip_duration = 10,  -- Minimum duration to consider as valid skip exit (seconds)
-    intro_time_window = 420,
-    outro_time_window = 420,
+    intro_time_window = 300,
+    outro_time_window = 210,
     opening_patterns = "^OP$|^OP[0-9]+$|^Opening|Opening$|^Intro|Intro$|^Introduction$|^Theme Song$|^Main Theme$|^Title Sequence$|^Cold Open$|^Teaser$",
     ending_patterns = "^ED$|^ED[0-9]+$|^Ending|Ending$|^Outro|Outro$|^End Credits$|^Credits$|^Closing|Closing$|^Epilogue$|^End Theme$|^Closing Theme$",
     preview_patterns = "Preview|Next Episode|^Next Time|^Coming Up|^Next Week|^Trailer$",
@@ -87,6 +88,7 @@ local state = {
     blackframe_skip_active = false,
     skip_start_time = 0,
     intro_skipped = false,
+    has_titled_chapters = false,
     
     detection = {
         notification_active = false,
@@ -165,11 +167,11 @@ function find_skip_chapters()
         local chapter = chapters[i]
         local duration = calculate_chapter_duration(chapters, i)
         local has_titled_match = false
-        local is_outro_pos = (total_dur > 0 and chapter.time >= (total_dur - opts.outro_time_window)) or (i >= #chapters - 1 and i > 2)
+        local is_outro_pos = (total_dur > 0 and chapter.time >= (total_dur - opts.outro_time_window))
+        local max_titled_dur = math.max(opts.intro_time_window, opts.outro_time_window, 480)
 
-        -- Allow titled chapters up to intro/outro window bounds
-        if duration > 0 and duration <= math.max(opts.intro_time_window, opts.outro_time_window) then
-            -- Check for titled chapters first
+        -- Check for titled chapters first (allow up to 8 min for movie end credits)
+        if duration > 0 and duration <= max_titled_dur then
             for category_name, _ in pairs(categories) do
                 if matches_chapter_pattern(chapter.title, category_name) then
                     table.insert(titled_skip_chapters, {
@@ -181,9 +183,7 @@ function find_skip_chapters()
                 end
             end
 
-            -- Positional fallback ONLY for untitled chapters when no titled match:
-            -- Allows 2-5 min prologue in Chapter 1 followed by 15-150s Opening Theme in Chapter 2,
-            -- and short End Credits / Title Card chapters inside outro_time_window.
+            -- Positional fallback ONLY for untitled chapters strictly inside intro/outro windows
             if not has_titled_match then
                 local is_generic = not chapter.title or chapter.title == "" or chapter.title:match("^Chapter%s*%d+$") or chapter.title:match("^%d%d:%d%d")
                 if is_generic then
@@ -202,7 +202,7 @@ function find_skip_chapters()
                                 category = "opening", duration = duration, titled = false,
                             })
                         end
-                    elseif is_outro_pos and duration >= 10 and duration <= 240 then
+                    elseif is_outro_pos and duration >= 15 and duration <= 180 then
                         if categories["ending"] then
                             table.insert(positional_skip_chapters, {
                                 index = i, time = chapter.time, title = chapter.title or ("Chapter " .. i),
@@ -256,7 +256,8 @@ function set_filter_state(property, label, is_enabled)
 end
 
 function init_notification_filters()
-    -- Audio-only notification filter keeps hwdec=nvdec zero-copy (no CPU vf readback)
+    -- Only attach audio silence notification filter if explicitly enabled and no titled chapters exist
+    if not opts.enable_heuristic_notify or state.has_titled_chapters then return end
     init_filter('af', 'silencedetect_notify', 'lavfi', { graph = 'silencedetect=' .. opts.silencedetect_notify_args })
     mp.msg.info("silencedetect_notify initialized")
 end
@@ -488,13 +489,13 @@ function update_notification_filters_state()
     local in_intro_window = (current_time <= opts.intro_time_window)
     local in_outro_window = (duration > 0 and current_time >= (duration - opts.outro_time_window))
     
-    -- NEW: Reset intro_skipped when entering outro window
+    -- Reset intro_skipped when entering outro window
     if in_outro_window and state.intro_skipped then
         state.intro_skipped = false
         mp.msg.info("Entered outro window, reset intro_skipped to allow outro notifications")
     end
     
-    if in_intro_window or in_outro_window then
+    if opts.enable_heuristic_notify and not state.has_titled_chapters and (in_intro_window or in_outro_window) then
         should_be_active = true
     end
     
@@ -699,12 +700,14 @@ function perform_skip()
             end
         end
         
-        -- Dynamic fallback if user clicks while in intro/outro window (e.g. triggered by music/blackframe)
-        local in_intro = current_time <= opts.intro_time_window and not state.intro_skipped
-        local in_ending = duration > 0 and current_time >= duration - opts.outro_time_window
-        if in_intro or in_ending then
-            start_silence_skip()
-            return true
+        -- Dynamic fallback only when no titled chapters exist and inside tightened intro/outro window
+        if not state.has_titled_chapters then
+            local in_intro = current_time <= opts.intro_time_window and not state.intro_skipped
+            local in_ending = duration > 0 and current_time >= duration - opts.outro_time_window
+            if in_intro or in_ending then
+                start_silence_skip()
+                return true
+            end
         end
 
         show_skip_overlay("Nothing to skip", 2, false)
@@ -733,22 +736,20 @@ function perform_skip()
     return false
 end
 
--- Dynamic subtitle cue & chapter state monitoring
+-- Dynamic subtitle cue monitoring (strict phrases only; ignores bare music notes / silence)
 function on_sub_text_change(_, sub_text)
     if not opts.show_notification or not sub_text or sub_text == "" then return end
-    if state.intro_skipped or state.ui.skip_suppression_timer or state.silence_active then return end
+    if state.has_titled_chapters or state.intro_skipped or state.ui.skip_suppression_timer or state.silence_active then return end
     if skip_button.min_visibility > 0 then return end
 
     local lower = sub_text:lower()
-    local is_music_cue = lower:find("music", 1, true) and (lower:find("[", 1, true) or lower:find("(", 1, true) or lower:find("theme", 1, true) or lower:find("playing", 1, true))
-        or lower:find("theme song", 1, true)
+    local is_explicit_cue = lower:find("theme song", 1, true)
         or lower:find("opening theme", 1, true)
         or lower:find("intro music", 1, true)
         or lower:find("end credits", 1, true)
         or lower:find("closing theme", 1, true)
-        or sub_text:find("♪", 1, true)
-        or sub_text:find("♫", 1, true)
-    if not is_music_cue then return end
+        or lower:find("ending theme", 1, true)
+    if not is_explicit_cue then return end
 
     local current_time = get_time()
     local duration = mp.get_property_native("duration") or 0
@@ -796,17 +797,19 @@ end
 -- Setup functions
 function finalize_setup()
     state.cache.skippable_chapters = find_skip_chapters()
+    state.has_titled_chapters = (#state.cache.skippable_chapters > 0 and state.cache.skippable_chapters[1].titled == true)
     init_notification_filters()
     init_skipping_filters()
 
     if #state.cache.skippable_chapters > 0 then
         state.mode = "chapter"
-        mp.msg.info("Found " .. #state.cache.skippable_chapters .. " skippable chapters. Chapter + dynamic skipping enabled.")
+        local label = state.has_titled_chapters and "titled" or "positional"
+        mp.msg.info("Found " .. #state.cache.skippable_chapters .. " skippable " .. label .. " chapters.")
         check_auto_skip()
         notify_on_chapter_entry()
     else
         state.mode = "silence"
-        mp.msg.info("Using dynamic music/silence/black-frame skip detection.")
+        mp.msg.info("No skippable chapters found; manual skip (z/Tab) available in intro/outro windows.")
     end
 end
 
@@ -833,6 +836,7 @@ function reset_script_state()
     state.blackframe_skip_active = false
     state.skip_start_time = 0
     state.intro_skipped = false
+    state.has_titled_chapters = false
     state.detection.notification_active = false
     state.detection.skipping_active = false
     state.cache.skippable_chapters = nil
