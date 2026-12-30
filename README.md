@@ -124,7 +124,8 @@ Inside **Gear (`Settings`) → Subtitles → Subtitle Settings**:
 | **`Alt + x` / `Alt + c`** | Zoom out & pan frame / Reset video zoom & pan |
 | **`Ctrl + 1` / `Ctrl + 0`** | **Color Boost** (`brightness 3, saturation 5, gamma -1`) / Reset all color values to `0` |
 | **`kp1` / `kp2` / `kp3`** | HDR reset (`spline`, peak `180`) / Cycle `target-peak` (`130–203`) / Cycle `tone-mapping` |
-| **`kp4` / `kp5` / `kp6`** | Set speed **`1.5x`** / **`1.0x`** / **`1.25x`** |
+| **`kp4` / `kp5` / `kp6`** | Toggle speed **`1.5x`** / **`1.25x`** / **`1.75x`** (press again for **`1x`**) |
+| **`Ctrl + p`** | Toggle pinned **Picture-in-Picture (PiP)** mode (also enabled as OSC button) |
 
 ### GLSL Shaders (`Numpad` & `Ctrl`)
 | Key | Shader Preset |
