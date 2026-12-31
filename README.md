@@ -127,6 +127,7 @@ Inside **Gear (`Settings`) → Subtitles → Subtitle Settings**:
 | **`kp4` / `kp5` / `kp6`** | Toggle speed **`1.5x`** / **`1.25x`** / **`1.75x`** (press again for **`1x`**) |
 | **`Ctrl + p`** | Toggle pinned **Picture-in-Picture (PiP)** mode (also enabled as OSC button) |
 | **`a` / `A`** | Cycle audio output device / Open interactive audio device picker |
+| **`l`** | Toggle **UI Lock (Zen Mode)** (replaces default `ab-loop`; `Ctrl + l` still works too) |
 
 ### GLSL Shaders (`Numpad` & `Ctrl`)
 | Key | Shader Preset |

@@ -1,13 +1,13 @@
 -- UI Lock (Zen Mode) for mpv + material-osc
--- Ctrl+l -> Toggle Lock / Unlock UI
+-- l -> Toggle Lock / Unlock UI (replaces default ab-loop)
 -- Unlocked (Normal UI):
 --   - Move mouse -> Lock icon pops up at top-center (away from title & window controls), auto-hides after 2.2s
---   - Click Lock icon (or press Ctrl+l) -> Locks UI
+--   - Click Lock icon (or press l) -> Locks UI
 -- Locked:
 --   - 100% clean screen (no UI, no static time, no seekbar, no cursor)
 --   - Move mouse to top edge -> cursor appears & Unlock icon + dynamic "Current Time • Ends Time" fade in together
 --   - Move mouse away -> icon, time & cursor fade away completely
---   - Click Unlock icon (or press Ctrl+l) -> Unlocks UI
+--   - Click Unlock icon (or press l) -> Unlocks UI
 
 local mp = require("mp")
 
@@ -372,8 +372,8 @@ lock_ui = function()
     mp.set_property("cursor-autohide", "always")
     mp.commandv("script-message", "material-osc-lock")
 
-    mp.add_forced_key_binding("Ctrl+l", "ui_lock_toggle_key", unlock_ui)
-    mp.add_forced_key_binding("Ctrl+L", "ui_lock_toggle_key_upper", unlock_ui)
+    mp.add_forced_key_binding("l", "ui_lock_toggle_key", unlock_ui)
+    mp.add_forced_key_binding("Ctrl+l", "ui_lock_toggle_key_upper", unlock_ui)
     mp.add_forced_key_binding("MOUSE_MOVE", "ui_lock_mouse_move", on_locked_mouse_move)
     mp.add_forced_key_binding("MOUSE_LEAVE", "ui_lock_mouse_leave", on_locked_mouse_leave)
     mp.add_forced_key_binding("MBTN_LEFT", "ui_lock_mbtn_left", on_locked_left_click)
@@ -448,8 +448,8 @@ end
 mp.observe_property("osd-dimensions", "native", on_osd_dimensions)
 mp.observe_property("mouse-pos", "native", on_unlocked_mouse_move)
 
-mp.add_key_binding("Ctrl+l", "toggle", toggle_ui_lock)
-mp.add_key_binding("Ctrl+L", "toggle-upper", toggle_ui_lock)
+mp.add_key_binding("l", "toggle", toggle_ui_lock)
+mp.add_key_binding("Ctrl+l", "toggle-upper", toggle_ui_lock)
 
 -- Hold 't' to dynamically peek remaining minutes + end time (top-center pill)
 local function render_peek_remaining()
