@@ -151,9 +151,28 @@ function calculate_chapter_duration(chapters, index)
     return 0
 end
 
+function is_bookmark_chapter(chapter)
+    local title = chapter and chapter.title
+    if not title or title == "" then return false end
+    return title:match("^Bookmark%s+%d+$") ~= nil or title:match("^Bookmark%s+%d+:%d+") ~= nil
+end
+
 function find_skip_chapters()
     local chapters = mp.get_property_native("chapter-list")
     if not chapters or #chapters == 0 then return {} end
+
+    -- Exclude synthetic material-osc bookmark chapters so bookmarks never shift indices or durations
+    local real_chapters = {}
+    for i = 1, #chapters do
+        if not is_bookmark_chapter(chapters[i]) then
+            table.insert(real_chapters, {
+                raw_index = i,
+                time = tonumber(chapters[i].time) or 0,
+                title = chapters[i].title,
+            })
+        end
+    end
+    if #real_chapters == 0 then return {} end
 
     local titled_skip_chapters = {}
     local positional_skip_chapters = {}
@@ -163,9 +182,19 @@ function find_skip_chapters()
     end
 
     local total_dur = mp.get_property_native("duration") or 0
-    for i = 1, #chapters do
-        local chapter = chapters[i]
-        local duration = calculate_chapter_duration(chapters, i)
+    local function real_duration(idx)
+        if idx < #real_chapters then
+            return real_chapters[idx + 1].time - real_chapters[idx].time
+        elseif total_dur > 0 then
+            return total_dur - real_chapters[idx].time
+        end
+        return 0
+    end
+
+    for i = 1, #real_chapters do
+        local chapter = real_chapters[i]
+        local duration = real_duration(i)
+        local end_time = (i < #real_chapters) and real_chapters[i + 1].time or (total_dur > 0 and math.max(chapter.time, total_dur - 1) or chapter.time)
         local has_titled_match = false
         local is_outro_pos = (total_dur > 0 and chapter.time >= (total_dur - opts.outro_time_window))
         local max_titled_dur = math.max(opts.intro_time_window, opts.outro_time_window, 480)
@@ -175,38 +204,38 @@ function find_skip_chapters()
             for category_name, _ in pairs(categories) do
                 if matches_chapter_pattern(chapter.title, category_name) then
                     table.insert(titled_skip_chapters, {
-                        index = i, time = chapter.time, title = chapter.title,
-                        category = category_name, duration = duration, titled = true,
+                        index = chapter.raw_index, time = chapter.time, end_time = end_time,
+                        title = chapter.title, category = category_name, duration = duration, titled = true,
                     })
                     has_titled_match = true
                     break
                 end
             end
 
-            -- Positional fallback ONLY for untitled chapters strictly inside intro/outro windows
+            -- Positional fallback ONLY for untitled real chapters strictly inside intro/outro windows
             if not has_titled_match then
                 local is_generic = not chapter.title or chapter.title == "" or chapter.title:match("^Chapter%s*%d+$") or chapter.title:match("^%d%d:%d%d")
                 if is_generic then
                     if i == 2 and chapter.time >= 10 and chapter.time <= opts.intro_time_window and duration >= 15 and duration <= 150 then
                         if categories["opening"] then
                             table.insert(positional_skip_chapters, {
-                                index = i, time = chapter.time, title = chapter.title or ("Chapter " .. i),
-                                category = "opening", duration = duration, titled = false,
+                                index = chapter.raw_index, time = chapter.time, end_time = end_time,
+                                title = chapter.title or ("Chapter " .. i), category = "opening", duration = duration, titled = false,
                             })
                         end
                     elseif i == 1 and chapter.time < 5 and duration >= 20 and duration <= 130 then
-                        local next_dur = (#chapters >= 2) and calculate_chapter_duration(chapters, 2) or 999
+                        local next_dur = (#real_chapters >= 2) and real_duration(2) or 999
                         if next_dur > 150 and categories["opening"] then
                             table.insert(positional_skip_chapters, {
-                                index = i, time = chapter.time, title = chapter.title or ("Chapter " .. i),
-                                category = "opening", duration = duration, titled = false,
+                                index = chapter.raw_index, time = chapter.time, end_time = end_time,
+                                title = chapter.title or ("Chapter " .. i), category = "opening", duration = duration, titled = false,
                             })
                         end
                     elseif is_outro_pos and duration >= 15 and duration <= 180 then
                         if categories["ending"] then
                             table.insert(positional_skip_chapters, {
-                                index = i, time = chapter.time, title = chapter.title or ("Chapter " .. i),
-                                category = "ending", duration = duration, titled = false,
+                                index = chapter.raw_index, time = chapter.time, end_time = end_time,
+                                title = chapter.title or ("Chapter " .. i), category = "ending", duration = duration, titled = false,
                             })
                         end
                     end
@@ -221,6 +250,18 @@ function find_skip_chapters()
     else
         return positional_skip_chapters
     end
+end
+
+function find_active_skip_chapter(current_time)
+    local t = current_time or get_time()
+    local skip_chapters = state.cache.skippable_chapters or {}
+    for _, chapter in ipairs(skip_chapters) do
+        local end_t = chapter.end_time or (chapter.time + (chapter.duration or 0))
+        if t >= chapter.time - 0.05 and t < end_t - 0.05 then
+            return chapter
+        end
+    end
+    return nil
 end
 
 -- Filter management functions
@@ -509,6 +550,13 @@ end
 
 -- Chapter skipping functions
 function skip_to_chapter_end(chapter_index)
+    local skip_chapters = state.cache.skippable_chapters or {}
+    for _, ch in ipairs(skip_chapters) do
+        if ch.index == chapter_index and ch.end_time then
+            set_time(ch.end_time)
+            return true
+        end
+    end
     local chapters = mp.get_property_native("chapter-list")
     if not chapters then return false end
     
@@ -588,27 +636,22 @@ end
 function notify_on_chapter_entry()
     if not opts.show_notification then return end
 
-    local current_chapter_idx = mp.get_property_native("chapter")
-    local skip_chapters = state.cache.skippable_chapters or {}
+    local active_chapter = find_active_skip_chapter()
 
     -- Hide immediately if we exited the chapter that triggered the current Skip pill
     if state.ui.active_chapter_index ~= nil then
-        if current_chapter_idx == nil or current_chapter_idx + 1 ~= state.ui.active_chapter_index then
+        if not active_chapter or active_chapter.index ~= state.ui.active_chapter_index then
             hide_skip_overlay()
         end
     end
 
-    if state.mode ~= "chapter" or state.intro_skipped then return end
+    if state.mode ~= "chapter" or state.intro_skipped or state.ui.skip_suppression_timer then return end
 
-    for _, chapter in ipairs(skip_chapters) do
-        if current_chapter_idx ~= nil and chapter.index == current_chapter_idx + 1 then
-            local category_display = chapter.category:gsub("^%l", string.upper)
-            local message = "Skip " .. category_display
-
-            show_skip_overlay(message, chapter.duration > 0 and math.min(chapter.duration, opts.notification_duration) or nil, true, chapter.index)
-            start_skip_suppression()
-            return
-        end
+    if active_chapter then
+        local category_display = active_chapter.category:gsub("^%l", string.upper)
+        local message = "Skip " .. category_display
+        show_skip_overlay(message, active_chapter.duration > 0 and math.min(active_chapter.duration, opts.notification_duration) or nil, true, active_chapter.index)
+        start_skip_suppression()
     end
 end
 
@@ -764,11 +807,11 @@ function on_sub_text_change(_, sub_text)
     end
 end
 
--- Chapter-based notification check (auto-hide when leaving chapter, or show when inside)
+-- Chapter-based notification check (auto-hide when leaving chapter, or show when inside real skip chapter)
 function check_chapter_notifications()
+    local active_chapter = find_active_skip_chapter()
     if state.ui.active_chapter_index ~= nil then
-        local current_chapter_idx = mp.get_property_native("chapter")
-        if current_chapter_idx == nil or (current_chapter_idx + 1) ~= state.ui.active_chapter_index then
+        if not active_chapter or active_chapter.index ~= state.ui.active_chapter_index then
             hide_skip_overlay()
         end
     end
@@ -776,15 +819,10 @@ function check_chapter_notifications()
     if not opts.show_notification or state.mode ~= "chapter" then return end
     if state.intro_skipped or state.ui.skip_suppression_timer or skip_button.min_visibility > 0 then return end
 
-    local current_chapter_idx = mp.get_property_native("chapter")
-    local skip_chapters = state.cache.skippable_chapters or {}
-    for _, chapter in ipairs(skip_chapters) do
-        if current_chapter_idx ~= nil and chapter.index == current_chapter_idx + 1 then
-            local category_display = chapter.category:gsub("^%l", string.upper)
-            show_skip_overlay("Skip " .. category_display, opts.notification_duration, true, chapter.index)
-            start_skip_suppression()
-            return
-        end
+    if active_chapter then
+        local category_display = active_chapter.category:gsub("^%l", string.upper)
+        show_skip_overlay("Skip " .. category_display, opts.notification_duration, true, active_chapter.index)
+        start_skip_suppression()
     end
 end
 
@@ -854,6 +892,16 @@ function on_chapter_change()
         check_auto_skip()
         notify_on_chapter_entry()
     end
+end
+
+function on_chapter_list_change()
+    if state.mode == "none" then return end
+    -- Rebuild skip chapters ignoring bookmarks whenever material-osc adds/removes a bookmark
+    state.cache.skippable_chapters = find_skip_chapters()
+    state.has_titled_chapters = (#state.cache.skippable_chapters > 0 and state.cache.skippable_chapters[1].titled == true)
+    state.mode = (#state.cache.skippable_chapters > 0) and "chapter" or "silence"
+    hide_skip_overlay()
+    start_skip_suppression()
 end
 
 function on_seek()
@@ -930,6 +978,7 @@ mp.register_event("file-loaded", on_file_loaded)
 mp.register_event("shutdown", on_shutdown)
 mp.observe_property("time-pos", "number", on_time_change)
 mp.observe_property("chapter", "number", on_chapter_change)
+mp.observe_property("chapter-list", "native", on_chapter_list_change)
 mp.observe_property("sub-text", "string", on_sub_text_change)
 mp.observe_property("mouse-pos", "native", on_mouse_pos)
 mp.register_event("seek", on_seek)
